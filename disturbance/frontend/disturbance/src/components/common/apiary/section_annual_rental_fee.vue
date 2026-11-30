@@ -57,7 +57,7 @@
       </div>
     </div>
 
-    <div class="row mb-3">
+    <div class="row mb-3" v-if="showInvoiceField">
       <label class="col-sm-3">Invoice</label>
       <div class="col-sm-9">
         <template v-for="annual_rental_fee_period in annual_rental_fee_periods">
@@ -148,6 +148,7 @@ export default {
       year_name_selected: null,
       until_date: null,
       saving_date: false,
+      showInvoiceField: false, // Dev ops task 18823 requested to hide just the invoice field
     };
   },
   created: function () {
