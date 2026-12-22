@@ -3,7 +3,6 @@ import vue from '@vitejs/plugin-vue';
 import path from 'path';
 import eslint from 'vite-plugin-eslint2';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
-import svgLoader from 'vite-svg-loader';
 import { visualizer } from 'rollup-plugin-visualizer';
 // import vueJsx from '@vitejs/plugin-vue-jsx';
 
@@ -35,10 +34,6 @@ export default defineConfig(() => {
         plugins: [
             vue(),
             eslint(),
-            // vueJsx(),
-            svgLoader({
-                defaultImport: 'url',
-            }),
             viteStaticCopy({
                 // Had to do this to get the relative paths to work
                 // Probably a better way but I couldn't figure it out
