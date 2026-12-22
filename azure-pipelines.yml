@@ -72,7 +72,29 @@ stages:
         docker system prune -af
       displayName: 'Cleanup Docker space'   
 
-    # 8. Scan image
+
+   # 8. Build Prod Image using native 
+    - bash: |
+        export DOCKER_BUILDKIT=1
+        docker build \
+          --build-arg IMAGE_TAG="$(tagDate)-$(shortSha)" \
+          --build-arg IMAGE_NAME="$(imageName)" \
+          -t $(imageName):$(tagDate)-$(shortSha) \
+          -f $(Build.SourcesDirectory)/dockerprod/Dockerfile .
+      displayName: 'Docker Prod Image'   
+
+    # 9. Push Main Image tags
+    - bash: |        
+        docker push $(imageName):$(tagDate)-$(shortSha)
+      displayName: 'Push Main Image'
+    
+    # 10. Purge images
+    - script: |
+        docker system prune -af
+      displayName: 'Cleanup Docker space'       
+    
+
+    # 11. Scan image
     - bash: |
         mkdir -p "$(Build.ArtifactStagingDirectory)"
         chmod 777 "$(Build.ArtifactStagingDirectory)"
