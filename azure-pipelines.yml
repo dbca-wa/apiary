@@ -42,14 +42,12 @@ stages:
         docker build \
           --build-arg IMAGE_TAG="$(tagDate)-$(shortSha)" \
           --build-arg IMAGE_NAME="$(imageName)" \
-          -t $(imageName):latest \
-          -t $(imageName):$(tagDate)-$(shortSha) \
+          -t $(imageName):latest \          
           -f $(Build.SourcesDirectory)/Dockerfile .
       displayName: 'Docker Build Main Image'         
     # 4. Push Main Image tags
     - bash: |
-        docker push $(imageName):latest
-        docker push $(imageName):$(tagDate)-$(shortSha)
+        docker push $(imageName):latest        
       displayName: 'Push Main Image'     
     # 5. FIXED: Build Dev Image using native Bash
     - bash: |
