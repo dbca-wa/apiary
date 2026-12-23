@@ -70,7 +70,9 @@ APIARY_INTERNAL_URL=<appropriate url depending on environment> e.g. apiary-inter
 
 ### 4. Install the file maplayer and mapcolumn fixtures
 
-Note: The actual json files not commited to version control as they contain private layer names. Find them attached to the dev ops task and create the files in AKS when deploying
+Note: The actual json files not commited to version control as they contain private layer names.
+
+Find them attached to the dev ops task (Apiary Licensing - UAT, BUG 18289) and create the files in AKS when deploying
 
 This will populate the initial maplayers and columns
 
