@@ -1,19 +1,16 @@
 import logging
 import os
 import uuid
-from datetime import date, datetime
+from datetime import datetime
 
 from dirtyfields import DirtyFieldsMixin
 from django.apps import apps
 from django.conf import settings
-from django.contrib.gis.db.models import MultiPolygonField
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
-from django.db import models
-from django.db.models import JSONField
-from ledger_api_client.ledger_models import EmailUserRO as EmailUser
+from django.db import models, transaction
 from six import python_2_unicode_compatible
 
 from disturbance.components.main.utils import (
@@ -243,7 +240,13 @@ class MapLayer(SanitiseMixin):
         cache.delete("utils_cache.get_proxy_cache()")
         self.full_clean()
         super().save(*args, **kwargs)
+        transaction.on_commit(lambda: cache.delete("utils_cache.get_proxy_cache()")
 
+    def delete(self, *args, **kwargs):
+        super().delete(*args, **kwargs)
+        transaction.on_commit(
+            lambda: cache.delete("utils_cache.get_proxy_cache()")
+        )
 
 class MapColumn(SanitiseMixin):
     map_layer = models.ForeignKey(
