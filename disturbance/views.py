@@ -327,48 +327,66 @@ def process_proxy(request, remoteurl, queryString, auth_user, auth_password):
             status=403,
         )
 
-    proxy_cache = None
-    proxy_response = None
-    proxy_response_content = None
-    base64_json = {}
     query_string_remote_url = remoteurl + "?" + queryString
 
     cache_times_strings = get_proxy_cache()
     CACHE_EXPIRY = 300
 
-    proxy_cache = cache.get(query_string_remote_url)
     for cts in cache_times_strings:
-        layer_name = cts["layer_name"].split(":")[-1]
-        if layer_name in query_string_remote_url:
+        if cts["layer_name"] in layer_names:
             CACHE_EXPIRY = cts["cache_expiry"]
 
+    proxy_cache = cache.get(query_string_remote_url)
+
     if proxy_cache is None:
-        auth_details = None
         if auth_user is None and auth_password is None:
             auth_details = None
         else:
-            auth_details = {"user": auth_user, "password": auth_password}
-        proxy_response = proxy_view(request, remoteurl, basic_auth=auth_details)
+            auth_details = {
+                "user": auth_user,
+                "password": auth_password,
+            }
+
+        proxy_response = proxy_view(
+            request,
+            remoteurl,
+            basic_auth=auth_details,
+        )
+
         proxy_response_content_encoded = base64.b64encode(proxy_response.content)
+
         base64_json = {
             "status_code": proxy_response.status_code,
             "content_type": proxy_response.headers["content-type"][1],
             "content": proxy_response_content_encoded.decode("utf-8"),
             "cache_expiry": CACHE_EXPIRY,
         }
+
         if proxy_response.status_code == 200:
-            cache.set(query_string_remote_url, json.dumps(base64_json), CACHE_EXPIRY)
+            cache.set(
+                query_string_remote_url,
+                json.dumps(base64_json),
+                CACHE_EXPIRY,
+            )
         else:
-            cache.set(query_string_remote_url, json.dumps(base64_json), 15)
+            cache.set(
+                query_string_remote_url,
+                json.dumps(base64_json),
+                15,
+            )
     else:
         base64_json = json.loads(proxy_cache)
+
     proxy_response_content = base64.b64decode(base64_json["content"].encode())
+
     http_response = HttpResponse(
         proxy_response_content,
         content_type=base64_json["content_type"],
         status=base64_json["status_code"],
     )
+
     http_response["Django-Cache-Expiry"] = str(base64_json["cache_expiry"]) + " seconds"
+
     return http_response
 
 
