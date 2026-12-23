@@ -230,6 +230,15 @@ class SearchableSelectWidget(forms.Select):
         return container_html
 
 
+def is_external_excluded(layer_name):
+    if not layer_name:
+        return False
+
+    exclusions = getattr(settings, "MAP_LAYER_EXTERNAL_EXCLUDE", [])
+
+    return any(substring.lower() in layer_name.lower() for substring in exclusions if substring)
+
+
 class MyForm(forms.ModelForm):
     layer_name = forms.CharField(
         required=True,
@@ -312,6 +321,27 @@ class MyForm(forms.ModelForm):
             self.fields[
                 "option_for_external"
             ].help_text = "When checked, a checkbox for this layer is displayed for the external user"
+
+        if "option_for_external" in self.fields:
+            layer_name = self.instance.layer_name if self.instance.pk else ""
+
+            if is_external_excluded(layer_name):
+                self.fields["option_for_external"].disabled = True
+                self.fields["option_for_external"].initial = False
+                self.initial["option_for_external"] = False
+                self.fields["option_for_external"].help_text = (
+                    "🔒 External access is disabled because this layer matches a configured restriction."
+                )
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        layer_name = cleaned_data.get("layer_name", "")
+
+        if is_external_excluded(layer_name):
+            cleaned_data["option_for_external"] = False
+
+        return cleaned_data
 
 
 class MapColumnInline(admin.TabularInline):
