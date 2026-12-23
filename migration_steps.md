@@ -67,3 +67,14 @@ ENVs required for converting urls in email between internal and external:
 APIARY_EXTERNAL_URL=<appropriate url depending on environment> e.g. apiary.dbca.wa.gov.au
 APIARY_INTERNAL_URL=<appropriate url depending on environment> e.g. apiary-internal.dbca.wa.gov.au
 ```
+
+### 4. Install the file maplayer and mapcolumn fixtures
+
+Note: The actual json files not commited to version control as they contain private layer names. Find them attached to the dev ops task and create the files in AKS when deploying
+
+This will populate the initial maplayers and columns
+
+```
+./manage.py loaddata maplayers.json
+./manage.py loaddata mapcolumns.json
+```
