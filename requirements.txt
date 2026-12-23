@@ -51,7 +51,6 @@ sqlparse~=0.6.0
 setuptools~=84.2.1
 git+https://github.com/dbca-wa/appmonitor_client.git#egg=appmonitor_client
 xlsxwriter~=3.2.2
-orjson~=3.13.0
 django-debug-toolbar~=7.0
 sentry-sdk~=2.67.1
 unoserver~=3.7
