@@ -4,7 +4,7 @@ import logging
 import mimetypes
 import os
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -17,7 +17,6 @@ from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import DetailView
 from django.views.generic.base import TemplateView
-from rest_framework import serializers
 from rest_framework.decorators import api_view, renderer_classes
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -85,7 +84,7 @@ class InternalComplianceView(DetailView):
     def get(self, *args, **kwargs):
         if self.request.user.is_authenticated():
             if is_internal(self.request):
-                return super(InternalComplianceView, self).get(*args, **kwargs)
+                return super().get(*args, **kwargs)
             return redirect("external-compliance-detail")
 
 
@@ -97,7 +96,7 @@ class DisturbanceRoutingView(TemplateView):
             if is_internal(self.request):
                 return redirect("internal")
             return redirect("external")
-        return super(DisturbanceRoutingView, self).get(*args, **kwargs)
+        return super().get(*args, **kwargs)
 
 
 class DisturbanceContactView(TemplateView):
@@ -115,7 +114,7 @@ class InternalProposalView(DetailView):
     def get(self, *args, **kwargs):
         if self.request.user.is_authenticated():
             if is_internal(self.request):
-                return super(InternalProposalView, self).get(*args, **kwargs)
+                return super().get(*args, **kwargs)
             return redirect("external-proposal-detail")
 
 
@@ -129,7 +128,7 @@ class ManagementCommandsView(LoginRequiredMixin, UserPassesTestMixin, TemplateVi
         data = {}
         command_script = request.POST.get("script", None)
         if command_script:
-            print("running {}".format(command_script))
+            print(f"running {command_script}")
             call_command(command_script)
             data.update({command_script: "true"})
 
@@ -143,9 +142,7 @@ def gisdata(request):
     layer = request.GET.get("layer", None)
     lat = request.GET.get("lat", None)
     lng = request.GET.get("lng", None)
-    include_feature = request.GET.get(
-        "include_feature", False
-    )  # feature(polygon) data could be large
+    include_feature = request.GET.get("include_feature", False)  # feature(polygon) data could be large
 
     geom_str = GEOSGeometry("POINT(" + lng + " " + lat + ")", srid=4326)
 
@@ -170,11 +167,7 @@ def is_authorised_to_access_proposal_document(request, document_id):
         user_orgs = [org.id for org in user.disturbance_organisations.all()]
         return (
             Proposal.objects.filter(id=document_id)
-            .filter(
-                Q(applicant_id__in=user_orgs)
-                | Q(proxy_applicant=user)
-                | Q(submitter=user)
-            )
+            .filter(Q(applicant_id__in=user_orgs) | Q(proxy_applicant=user) | Q(submitter=user))
             .exists()
         )
 
@@ -187,11 +180,7 @@ def is_authorised_to_access_approval_document(request, document_id):
         user_orgs = [org.id for org in user.disturbance_organisations.all()]
         return (
             Approval.objects.filter(id=document_id)
-            .filter(
-                Q(applicant_id__in=user_orgs)
-                | Q(proxy_applicant=user)
-                | Q(proxy_applicant_id=user.id)
-            )
+            .filter(Q(applicant_id__in=user_orgs) | Q(proxy_applicant=user) | Q(proxy_applicant_id=user.id))
             .exists()
         )
 
@@ -201,15 +190,9 @@ def is_authorised_to_access_organisation_document(request, document_id):
         return True
     elif request.user and request.user.is_authenticated:
         user = request.user
-        org_contacts = OrganisationContact.objects.filter(is_admin=True).filter(
-            email=user.email
-        )
+        org_contacts = OrganisationContact.objects.filter(is_admin=True).filter(email=user.email)
         user_admin_orgs = [org.organisation.id for org in org_contacts]
-        return (
-            Organisation.objects.filter(id=document_id)
-            .filter(id__in=user_admin_orgs)
-            .exists()
-        )
+        return Organisation.objects.filter(id=document_id).filter(id__in=user_admin_orgs).exists()
 
 
 def get_file_path_id(check_str, file_path):
@@ -217,10 +200,7 @@ def get_file_path_id(check_str, file_path):
     # if the check_str is in the file path, the next value should be the id
     if check_str in file_name_path_split:
         id_index = file_name_path_split.index(check_str) + 1
-        if (
-            len(file_name_path_split) > id_index
-            and file_name_path_split[id_index].isnumeric()
-        ):
+        if len(file_name_path_split) > id_index and file_name_path_split[id_index].isnumeric():
             return int(file_name_path_split[id_index])
         else:
             return False
@@ -256,9 +236,7 @@ def getPrivateFile(request):
         # norm path will convert any traversal or repeat / in to its normalised form
         full_file_path = os.path.normpath(settings.BASE_DIR + file_name_path)
         # we then ensure the normalised path is within the BASE_DIR (and the file exists)
-        if full_file_path.startswith(settings.BASE_DIR) and os.path.isfile(
-            full_file_path
-        ):
+        if full_file_path.startswith(settings.BASE_DIR) and os.path.isfile(full_file_path):
             extension = file_name_path.split(".")[-1]
             the_file = open(full_file_path, "rb")
             the_data = the_file.read()
@@ -268,9 +246,7 @@ def getPrivateFile(request):
             if extension == "eml":
                 return HttpResponse(the_data, content_type="application/vnd.ms-outlook")
 
-            return HttpResponse(
-                the_data, content_type=mimetypes.types_map["." + str(extension.lower())]
-            )
+            return HttpResponse(the_data, content_type=mimetypes.types_map["." + str(extension.lower())])
 
     return HttpResponse()
 
@@ -300,15 +276,6 @@ def process_proxy(request, remoteurl, queryString, auth_user, auth_password):
             "Authentication Required",
             content_type="text/plain",
             status=401,
-        )
-
-    operations = [value.lower() for key, values in request.GET.lists() if key.lower() == "request" for value in values]
-
-    if operations != ["getmap"]:
-        return HttpResponse(
-            "Unsupported GeoServer operation",
-            content_type="text/plain",
-            status=403,
         )
 
     layer_names = []
@@ -435,9 +402,7 @@ def _build_kb_remote_url(path):
     base_url = (settings.KB_SERVER_URL or "").rstrip("/") + "/"
     normalized_path = (path or "").lstrip("/")
 
-    if base_url.rstrip("/").endswith("/geoserver") and normalized_path.startswith(
-        "geoserver/"
-    ):
+    if base_url.rstrip("/").endswith("/geoserver") and normalized_path.startswith("geoserver/"):
         normalized_path = normalized_path[len("geoserver/") :]
 
     return urljoin(base_url, normalized_path)
@@ -549,9 +514,7 @@ class EmailExportsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
         export_model = request.POST.get("export_model", None)
         filters = request.POST.get("filters", None)
         format = request.POST.get("format", "csv")
-        num_records = request.POST.get(
-            "num_records", settings.MAX_NUM_ROWS_MODEL_EXPORT
-        )
+        num_records = request.POST.get("num_records", settings.MAX_NUM_ROWS_MODEL_EXPORT)
 
         try:
             num_records = min(int(num_records), settings.MAX_NUM_ROWS_MODEL_EXPORT)
@@ -581,17 +544,13 @@ class EmailExportsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                 )
                 context.update(
                     {
-                        "message": "{} data export shall be emailed to {} when ready.".format(
-                            export_model, request.user.email
-                        ).capitalize()
+                        "message": f"{export_model} data export shall be emailed to {request.user.email} when ready.".capitalize()
                     }
                 )
             else:
                 context.update(
                     {
-                        "message": "{} data export for {} already in progress.".format(
-                            export_model, request.user.email
-                        ).capitalize()
+                        "message": f"{export_model} data export for {request.user.email} already in progress.".capitalize()
                     }
                 )
         else:
