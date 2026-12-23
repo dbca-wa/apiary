@@ -1,16 +1,19 @@
 import logging
 import os
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from dirtyfields import DirtyFieldsMixin
 from django.apps import apps
 from django.conf import settings
+from django.contrib.gis.db.models import MultiPolygonField
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import models, transaction
+from django.db.models import JSONField
+from ledger_api_client.ledger_models import EmailUserRO as EmailUser
 from six import python_2_unicode_compatible
 
 from disturbance.components.main.utils import (
@@ -128,9 +131,7 @@ class SanitiseFileMixin(SanitiseMixin, DirtyFieldsMixin):
             except AttributeError:
                 file_content_exists = False
             except FileNotFoundError:
-                logger.warning(
-                    "File not found for model=%s file=%s", self._meta.model_name, str(file_content)
-                )
+                logger.warning("File not found for model=%s file=%s", self._meta.model_name, str(file_content))
                 file_content_exists = False
             except Exception as e:
                 logger.exception(
