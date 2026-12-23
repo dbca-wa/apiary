@@ -428,14 +428,31 @@ def mapProxyView(request, path):
             status=403,
         )
 
-    layer_parameters = [
-        (key, value)
-        for key, values in request.GET.lists()
-        if key.lower() in ("layers", "query_layers", "layer")
-        for value in values
-    ]
+    layer_parameters = {}
 
-    if len(layer_parameters) != 1 or layer_parameters[0][0].lower() != "layers":
+    for key, values in request.GET.lists():
+        parameter = key.lower()
+
+        if parameter in ("layers", "query_layers", "layer"):
+            if parameter in layer_parameters or len(values) != 1:
+                return HttpResponse(
+                    "Invalid layer parameters",
+                    content_type="text/plain",
+                    status=403,
+                )
+
+            layer_parameters[parameter] = values[0]
+
+    operation = operations[0]
+
+    if operation == "getmap":
+        valid_parameters = set(layer_parameters) == {"layers"}
+    elif operation == "getfeatureinfo":
+        valid_parameters = set(layer_parameters) == {"layers", "query_layers"}
+    else:
+        valid_parameters = False
+
+    if not valid_parameters:
         return HttpResponse(
             "Invalid layer parameters",
             content_type="text/plain",
