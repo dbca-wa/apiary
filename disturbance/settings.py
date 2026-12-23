@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("BASE_DIR", BASE_DIR)
 
+from decouple import Csv
 from ledger_api_client.settings_base import *  # noqa: F403
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -386,3 +387,15 @@ FILE_UPLOAD_PERMISSIONS = None
 
 UNOSERVER_HOST = env("UNOSERVER_HOST", "127.0.0.1")
 UNOSERVER_PORT = env("UNOSERVER_PORT", 2003)
+
+MAP_LAYER_EXTERNAL_EXCLUDE = decouple.config(
+    "MAP_LAYER_EXTERNAL_EXCLUDE",
+    default="private",
+    cast=Csv(),
+)
+
+MAP_LAYER_ALLOWED_OPERATIONS = decouple.config(
+    "MAP_LAYER_ALLOWED_OPERATIONS",
+    default="getmap,getfeatureinfo",
+    cast=Csv(),
+)

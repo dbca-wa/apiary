@@ -4,7 +4,7 @@ import logging
 import mimetypes
 import os
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -17,7 +17,6 @@ from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import DetailView
 from django.views.generic.base import TemplateView
-from rest_framework import serializers
 from rest_framework.decorators import api_view, renderer_classes
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
@@ -26,7 +25,7 @@ from wagov_utils.components.proxy.views import proxy_view
 from disturbance.components.approvals.models import Approval
 from disturbance.components.compliances.models import Compliance
 from disturbance.components.main.decorators import timeit
-from disturbance.components.main.models import JobQueue
+from disturbance.components.main.models import JobQueue, MapLayer
 from disturbance.components.main.serializers import (
     WaCoastOptimisedSerializer,
     WaCoastSerializer,
@@ -85,7 +84,7 @@ class InternalComplianceView(DetailView):
     def get(self, *args, **kwargs):
         if self.request.user.is_authenticated():
             if is_internal(self.request):
-                return super(InternalComplianceView, self).get(*args, **kwargs)
+                return super().get(*args, **kwargs)
             return redirect("external-compliance-detail")
 
 
@@ -97,7 +96,7 @@ class DisturbanceRoutingView(TemplateView):
             if is_internal(self.request):
                 return redirect("internal")
             return redirect("external")
-        return super(DisturbanceRoutingView, self).get(*args, **kwargs)
+        return super().get(*args, **kwargs)
 
 
 class DisturbanceContactView(TemplateView):
@@ -115,7 +114,7 @@ class InternalProposalView(DetailView):
     def get(self, *args, **kwargs):
         if self.request.user.is_authenticated():
             if is_internal(self.request):
-                return super(InternalProposalView, self).get(*args, **kwargs)
+                return super().get(*args, **kwargs)
             return redirect("external-proposal-detail")
 
 
@@ -129,7 +128,7 @@ class ManagementCommandsView(LoginRequiredMixin, UserPassesTestMixin, TemplateVi
         data = {}
         command_script = request.POST.get("script", None)
         if command_script:
-            print("running {}".format(command_script))
+            print(f"running {command_script}")
             call_command(command_script)
             data.update({command_script: "true"})
 
@@ -143,9 +142,7 @@ def gisdata(request):
     layer = request.GET.get("layer", None)
     lat = request.GET.get("lat", None)
     lng = request.GET.get("lng", None)
-    include_feature = request.GET.get(
-        "include_feature", False
-    )  # feature(polygon) data could be large
+    include_feature = request.GET.get("include_feature", False)  # feature(polygon) data could be large
 
     geom_str = GEOSGeometry("POINT(" + lng + " " + lat + ")", srid=4326)
 
@@ -170,11 +167,7 @@ def is_authorised_to_access_proposal_document(request, document_id):
         user_orgs = [org.id for org in user.disturbance_organisations.all()]
         return (
             Proposal.objects.filter(id=document_id)
-            .filter(
-                Q(applicant_id__in=user_orgs)
-                | Q(proxy_applicant=user)
-                | Q(submitter=user)
-            )
+            .filter(Q(applicant_id__in=user_orgs) | Q(proxy_applicant=user) | Q(submitter=user))
             .exists()
         )
 
@@ -187,11 +180,7 @@ def is_authorised_to_access_approval_document(request, document_id):
         user_orgs = [org.id for org in user.disturbance_organisations.all()]
         return (
             Approval.objects.filter(id=document_id)
-            .filter(
-                Q(applicant_id__in=user_orgs)
-                | Q(proxy_applicant=user)
-                | Q(proxy_applicant_id=user.id)
-            )
+            .filter(Q(applicant_id__in=user_orgs) | Q(proxy_applicant=user) | Q(proxy_applicant_id=user.id))
             .exists()
         )
 
@@ -201,15 +190,9 @@ def is_authorised_to_access_organisation_document(request, document_id):
         return True
     elif request.user and request.user.is_authenticated:
         user = request.user
-        org_contacts = OrganisationContact.objects.filter(is_admin=True).filter(
-            email=user.email
-        )
+        org_contacts = OrganisationContact.objects.filter(is_admin=True).filter(email=user.email)
         user_admin_orgs = [org.organisation.id for org in org_contacts]
-        return (
-            Organisation.objects.filter(id=document_id)
-            .filter(id__in=user_admin_orgs)
-            .exists()
-        )
+        return Organisation.objects.filter(id=document_id).filter(id__in=user_admin_orgs).exists()
 
 
 def get_file_path_id(check_str, file_path):
@@ -217,10 +200,7 @@ def get_file_path_id(check_str, file_path):
     # if the check_str is in the file path, the next value should be the id
     if check_str in file_name_path_split:
         id_index = file_name_path_split.index(check_str) + 1
-        if (
-            len(file_name_path_split) > id_index
-            and file_name_path_split[id_index].isnumeric()
-        ):
+        if len(file_name_path_split) > id_index and file_name_path_split[id_index].isnumeric():
             return int(file_name_path_split[id_index])
         else:
             return False
@@ -256,9 +236,7 @@ def getPrivateFile(request):
         # norm path will convert any traversal or repeat / in to its normalised form
         full_file_path = os.path.normpath(settings.BASE_DIR + file_name_path)
         # we then ensure the normalised path is within the BASE_DIR (and the file exists)
-        if full_file_path.startswith(settings.BASE_DIR) and os.path.isfile(
-            full_file_path
-        ):
+        if full_file_path.startswith(settings.BASE_DIR) and os.path.isfile(full_file_path):
             extension = file_name_path.split(".")[-1]
             the_file = open(full_file_path, "rb")
             the_data = the_file.read()
@@ -268,80 +246,115 @@ def getPrivateFile(request):
             if extension == "eml":
                 return HttpResponse(the_data, content_type="application/vnd.ms-outlook")
 
-            return HttpResponse(
-                the_data, content_type=mimetypes.types_map["." + str(extension.lower())]
-            )
+            return HttpResponse(the_data, content_type=mimetypes.types_map["." + str(extension.lower())])
 
     return HttpResponse()
 
 
+def is_layer_allowed(layer_name, internal):
+    if not layer_name:
+        return False
+
+    if not internal:
+        exclusions = getattr(settings, "MAP_LAYER_EXTERNAL_EXCLUDE", [])
+
+        if any(substring.lower() in layer_name.lower() for substring in exclusions if substring):
+            return False
+
+    permission_field = "option_for_internal" if internal else "option_for_external"
+
+    return MapLayer.objects.filter(
+        layer_name=layer_name,
+        **{permission_field: True},
+    ).exists()
+
+
 @csrf_exempt
 def process_proxy(request, remoteurl, queryString, auth_user, auth_password):
+    if not request.user.is_authenticated:
+        return HttpResponse(
+            "Authentication Required",
+            content_type="text/plain",
+            status=401,
+        )
 
-    if request.user.is_authenticated:
-        proxy_cache = None
-        proxy_response = None
-        proxy_response_content = None
-        base64_json = {}
-        query_string_remote_url = remoteurl + "?" + queryString
+    layer_names = []
 
-        cache_times_strings = get_proxy_cache()
-        CACHE_EXPIRY = 300
-        layer_allowed = False
+    for parameter, values in request.GET.lists():
+        if parameter.lower() in ("layers", "query_layers", "layer"):
+            for value in values:
+                layer_names.extend(name.strip() for name in value.split(","))
 
-        proxy_cache = cache.get(query_string_remote_url)
-        query_string_remote_url_new = query_string_remote_url.replace("%3A", ":")
-        for cts in cache_times_strings:
-            layer_name = cts["layer_name"].split(":")[-1]
-            if layer_name in query_string_remote_url:
-                CACHE_EXPIRY = cts["cache_expiry"]
+    internal = is_internal(request)
 
-            if (
-                "?layer=" + cts["layer_name"] in query_string_remote_url_new
-                or "&LAYERS=" + cts["layer_name"] in query_string_remote_url_new
-            ):
-                layer_allowed = True
-        if layer_allowed is True:
-            if proxy_cache is None:
-                auth_details = None
-                if auth_user is None and auth_password is None:
-                    auth_details = None
-                else:
-                    auth_details = {"user": auth_user, "password": auth_password}
-                proxy_response = proxy_view(request, remoteurl, basic_auth=auth_details)
-                proxy_response_content_encoded = base64.b64encode(
-                    proxy_response.content
-                )
-                base64_json = {
-                    "status_code": proxy_response.status_code,
-                    "content_type": proxy_response.headers["content-type"][1],
-                    "content": proxy_response_content_encoded.decode("utf-8"),
-                    "cache_expiry": CACHE_EXPIRY,
-                }
-                if proxy_response.status_code == 200:
-                    cache.set(
-                        query_string_remote_url, json.dumps(base64_json), CACHE_EXPIRY
-                    )
-                else:
-                    cache.set(query_string_remote_url, json.dumps(base64_json), 15)
-            else:
-                base64_json = json.loads(proxy_cache)
-            proxy_response_content = base64.b64decode(base64_json["content"].encode())
-            http_response = HttpResponse(
-                proxy_response_content,
-                content_type=base64_json["content_type"],
-                status=base64_json["status_code"],
-            )
-            http_response["Django-Cache-Expiry"] = (
-                str(base64_json["cache_expiry"]) + " seconds"
-            )
-            return http_response
+    if not layer_names or not all(name and is_layer_allowed(name, internal) for name in layer_names):
+        return HttpResponse(
+            "Access Denied",
+            content_type="text/plain",
+            status=403,
+        )
+
+    query_string_remote_url = remoteurl + "?" + queryString
+
+    cache_times_strings = get_proxy_cache()
+    CACHE_EXPIRY = 300
+
+    for cts in cache_times_strings:
+        if cts["layer_name"] in layer_names:
+            CACHE_EXPIRY = cts["cache_expiry"]
+
+    proxy_cache = cache.get(query_string_remote_url)
+
+    if proxy_cache is None:
+        if auth_user is None and auth_password is None:
+            auth_details = None
         else:
-            http_response = HttpResponse(
-                "Access Denied", content_type="text/html", status=401
+            auth_details = {
+                "user": auth_user,
+                "password": auth_password,
+            }
+
+        proxy_response = proxy_view(
+            request,
+            remoteurl,
+            basic_auth=auth_details,
+        )
+
+        proxy_response_content_encoded = base64.b64encode(proxy_response.content)
+
+        base64_json = {
+            "status_code": proxy_response.status_code,
+            "content_type": proxy_response.headers["content-type"][1],
+            "content": proxy_response_content_encoded.decode("utf-8"),
+            "cache_expiry": CACHE_EXPIRY,
+        }
+
+        if proxy_response.status_code == 200:
+            cache.set(
+                query_string_remote_url,
+                json.dumps(base64_json),
+                CACHE_EXPIRY,
             )
-            return http_response
-    return
+        else:
+            cache.set(
+                query_string_remote_url,
+                json.dumps(base64_json),
+                15,
+            )
+    else:
+        base64_json = json.loads(proxy_cache)
+
+    proxy_response_content = base64.b64decode(base64_json["content"].encode())
+
+    http_response = HttpResponse(
+        proxy_response_content,
+        content_type=base64_json["content_type"],
+        status=base64_json["status_code"],
+    )
+
+    http_response["Django-Cache-Expiry"] = str(base64_json["cache_expiry"]) + " seconds"
+
+    return http_response
 
 
 def _extract_single_layer_namespace(layers_value):
@@ -389,9 +402,7 @@ def _build_kb_remote_url(path):
     base_url = (settings.KB_SERVER_URL or "").rstrip("/") + "/"
     normalized_path = (path or "").lstrip("/")
 
-    if base_url.rstrip("/").endswith("/geoserver") and normalized_path.startswith(
-        "geoserver/"
-    ):
+    if base_url.rstrip("/").endswith("/geoserver") and normalized_path.startswith("geoserver/"):
         normalized_path = normalized_path[len("geoserver/") :]
 
     return urljoin(base_url, normalized_path)
@@ -399,38 +410,110 @@ def _build_kb_remote_url(path):
 
 @csrf_exempt
 def mapProxyView(request, path):
-    if request.user.is_authenticated:
-        queryString = request.META["QUERY_STRING"]
-        remoteurl = None
-        auth_user = None
-        auth_password = None
-        if "kb-proxy" in request.path:
-            remoteurl = _build_kb_remote_url(path)
-            auth_user = settings.KB_USER
-            auth_password = settings.KB_PASSWORD
-
-        requested_layers = request.GET.get("LAYERS", "") or request.GET.get(
-            "layers", ""
+    if not request.user.is_authenticated:
+        return HttpResponse(
+            "Authentication Required",
+            content_type="text/plain",
+            status=401,
         )
-        remoteurl = _ensure_workspace_in_geoserver_url(remoteurl, requested_layers)
 
-        # Basemap layers are not registered in MapLayer DB, so bypass the layer check
-        basemap_layers = [
-            settings.KB_BASEMAP_STREET_LAYER,
-            settings.KB_BASEMAP_SATELLITE_LAYER,
-        ]
-        if requested_layers in basemap_layers:
-            auth_details = (
-                {"user": auth_user, "password": auth_password} if auth_user else None
-            )
-            return proxy_view(request, remoteurl, basic_auth=auth_details)
+    operations = [value.lower() for key, values in request.GET.lists() if key.lower() == "request" for value in values]
 
-        response = process_proxy(
-            request, remoteurl, queryString, auth_user, auth_password
+    allowed_operations = {operation.lower() for operation in settings.MAP_LAYER_ALLOWED_OPERATIONS}
+
+    if len(operations) != 1 or operations[0] not in allowed_operations:
+        return HttpResponse(
+            "Unsupported GeoServer operation",
+            content_type="text/plain",
+            status=403,
         )
-        return response
+
+    layer_parameters = {}
+
+    for key, values in request.GET.lists():
+        parameter = key.lower()
+
+        if parameter in ("layers", "query_layers", "layer"):
+            if parameter in layer_parameters or len(values) != 1:
+                return HttpResponse(
+                    "Invalid layer parameters",
+                    content_type="text/plain",
+                    status=403,
+                )
+
+            layer_parameters[parameter] = values[0]
+
+    operation = operations[0]
+
+    if operation == "getmap":
+        valid_parameters = set(layer_parameters) == {"layers"}
+    elif operation == "getfeatureinfo":
+        valid_parameters = set(layer_parameters) == {"layers", "query_layers"}
     else:
-        raise serializers.ValidationError("User is not authenticated")
+        valid_parameters = False
+
+    if not valid_parameters:
+        return HttpResponse(
+            "Invalid layer parameters",
+            content_type="text/plain",
+            status=403,
+        )
+
+    queryString = request.META["QUERY_STRING"]
+    remoteurl = None
+    auth_user = None
+    auth_password = None
+
+    if "kb-proxy" in request.path:
+        remoteurl = _build_kb_remote_url(path)
+        auth_user = settings.KB_USER
+        auth_password = settings.KB_PASSWORD
+
+    layer_names = []
+
+    for parameter, values in request.GET.lists():
+        if parameter.lower() in ("layers", "query_layers", "layer"):
+            for value in values:
+                layer_names.extend(name.strip() for name in value.split(","))
+
+    requested_layers = layer_names[0] if len(layer_names) == 1 else ""
+
+    remoteurl = _ensure_workspace_in_geoserver_url(remoteurl, requested_layers)
+
+    parsed_url = urlparse(remoteurl)
+
+    if not re.fullmatch(
+        r"/geoserver/(?:[A-Za-z0-9_-]+/)?wms/?",
+        parsed_url.path,
+    ):
+        return HttpResponse(
+            "Unsupported GeoServer endpoint",
+            content_type="text/plain",
+            status=403,
+        )
+
+    # Basemap layers are not registered in MapLayer DB.
+    # Only a single configured basemap layer can bypass authorization.
+    basemap_layers = {
+        settings.KB_BASEMAP_STREET_LAYER,
+        settings.KB_BASEMAP_SATELLITE_LAYER,
+    }
+
+    if operations[0] == "getmap" and len(layer_names) == 1 and requested_layers in basemap_layers:
+        auth_details = {"user": auth_user, "password": auth_password} if auth_user else None
+        return proxy_view(
+            request,
+            remoteurl,
+            basic_auth=auth_details,
+        )
+
+    return process_proxy(
+        request,
+        remoteurl,
+        queryString,
+        auth_user,
+        auth_password,
+    )
 
 
 class EmailExportsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
@@ -448,9 +531,7 @@ class EmailExportsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
         export_model = request.POST.get("export_model", None)
         filters = request.POST.get("filters", None)
         format = request.POST.get("format", "csv")
-        num_records = request.POST.get(
-            "num_records", settings.MAX_NUM_ROWS_MODEL_EXPORT
-        )
+        num_records = request.POST.get("num_records", settings.MAX_NUM_ROWS_MODEL_EXPORT)
 
         try:
             num_records = min(int(num_records), settings.MAX_NUM_ROWS_MODEL_EXPORT)
@@ -480,17 +561,13 @@ class EmailExportsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
                 )
                 context.update(
                     {
-                        "message": "{} data export shall be emailed to {} when ready.".format(
-                            export_model, request.user.email
-                        ).capitalize()
+                        "message": f"{export_model} data export shall be emailed to {request.user.email} when ready.".capitalize()
                     }
                 )
             else:
                 context.update(
                     {
-                        "message": "{} data export for {} already in progress.".format(
-                            export_model, request.user.email
-                        ).capitalize()
+                        "message": f"{export_model} data export for {request.user.email} already in progress.".capitalize()
                     }
                 )
         else:

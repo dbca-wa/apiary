@@ -11,7 +11,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
-from django.db import models
+from django.db import models, transaction
 from django.db.models import JSONField
 from ledger_api_client.ledger_models import EmailUserRO as EmailUser
 from six import python_2_unicode_compatible
@@ -131,9 +131,7 @@ class SanitiseFileMixin(SanitiseMixin, DirtyFieldsMixin):
             except AttributeError:
                 file_content_exists = False
             except FileNotFoundError:
-                logger.warning(
-                    "File not found for model=%s file=%s", self._meta.model_name, str(file_content)
-                )
+                logger.warning("File not found for model=%s file=%s", self._meta.model_name, str(file_content))
                 file_content_exists = False
             except Exception as e:
                 logger.exception(
@@ -240,9 +238,13 @@ class MapLayer(SanitiseMixin):
         return ",".join(column_names)
 
     def save(self, *args, **kwargs):
-        cache.delete("utils_cache.get_proxy_cache()")
         self.full_clean()
         super().save(*args, **kwargs)
+        transaction.on_commit(lambda: cache.delete("utils_cache.get_proxy_cache()"))
+
+    def delete(self, *args, **kwargs):
+        super().delete(*args, **kwargs)
+        transaction.on_commit(lambda: cache.delete("utils_cache.get_proxy_cache()"))
 
 
 class MapColumn(SanitiseMixin):
