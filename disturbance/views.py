@@ -26,7 +26,7 @@ from wagov_utils.components.proxy.views import proxy_view
 from disturbance.components.approvals.models import Approval
 from disturbance.components.compliances.models import Compliance
 from disturbance.components.main.decorators import timeit
-from disturbance.components.main.models import JobQueue
+from disturbance.components.main.models import JobQueue, MapLayer
 from disturbance.components.main.serializers import (
     WaCoastOptimisedSerializer,
     WaCoastSerializer,
@@ -275,73 +275,101 @@ def getPrivateFile(request):
     return HttpResponse()
 
 
+def is_layer_allowed(layer_name, internal):
+    if not layer_name:
+        return False
+
+    if not internal:
+        exclusions = getattr(settings, "MAP_LAYER_EXTERNAL_EXCLUDE", [])
+
+        if any(substring.lower() in layer_name.lower() for substring in exclusions if substring):
+            return False
+
+    permission_field = "option_for_internal" if internal else "option_for_external"
+
+    return MapLayer.objects.filter(
+        layer_name=layer_name,
+        **{permission_field: True},
+    ).exists()
+
+
 @csrf_exempt
 def process_proxy(request, remoteurl, queryString, auth_user, auth_password):
+    if not request.user.is_authenticated:
+        return HttpResponse(
+            "Authentication Required",
+            content_type="text/plain",
+            status=401,
+        )
 
-    if request.user.is_authenticated:
-        proxy_cache = None
-        proxy_response = None
-        proxy_response_content = None
-        base64_json = {}
-        query_string_remote_url = remoteurl + "?" + queryString
+    operations = [value.lower() for key, values in request.GET.lists() if key.lower() == "request" for value in values]
 
-        cache_times_strings = get_proxy_cache()
-        CACHE_EXPIRY = 300
-        layer_allowed = False
+    if operations != ["getmap"]:
+        return HttpResponse(
+            "Unsupported GeoServer operation",
+            content_type="text/plain",
+            status=403,
+        )
 
-        proxy_cache = cache.get(query_string_remote_url)
-        query_string_remote_url_new = query_string_remote_url.replace("%3A", ":")
-        for cts in cache_times_strings:
-            layer_name = cts["layer_name"].split(":")[-1]
-            if layer_name in query_string_remote_url:
-                CACHE_EXPIRY = cts["cache_expiry"]
+    layer_names = []
 
-            if (
-                "?layer=" + cts["layer_name"] in query_string_remote_url_new
-                or "&LAYERS=" + cts["layer_name"] in query_string_remote_url_new
-            ):
-                layer_allowed = True
-        if layer_allowed is True:
-            if proxy_cache is None:
-                auth_details = None
-                if auth_user is None and auth_password is None:
-                    auth_details = None
-                else:
-                    auth_details = {"user": auth_user, "password": auth_password}
-                proxy_response = proxy_view(request, remoteurl, basic_auth=auth_details)
-                proxy_response_content_encoded = base64.b64encode(
-                    proxy_response.content
-                )
-                base64_json = {
-                    "status_code": proxy_response.status_code,
-                    "content_type": proxy_response.headers["content-type"][1],
-                    "content": proxy_response_content_encoded.decode("utf-8"),
-                    "cache_expiry": CACHE_EXPIRY,
-                }
-                if proxy_response.status_code == 200:
-                    cache.set(
-                        query_string_remote_url, json.dumps(base64_json), CACHE_EXPIRY
-                    )
-                else:
-                    cache.set(query_string_remote_url, json.dumps(base64_json), 15)
-            else:
-                base64_json = json.loads(proxy_cache)
-            proxy_response_content = base64.b64decode(base64_json["content"].encode())
-            http_response = HttpResponse(
-                proxy_response_content,
-                content_type=base64_json["content_type"],
-                status=base64_json["status_code"],
-            )
-            http_response["Django-Cache-Expiry"] = (
-                str(base64_json["cache_expiry"]) + " seconds"
-            )
-            return http_response
+    for parameter, values in request.GET.lists():
+        if parameter.lower() in ("layers", "query_layers", "layer"):
+            for value in values:
+                layer_names.extend(name.strip() for name in value.split(","))
+
+    internal = is_internal(request)
+
+    if not layer_names or not all(name and is_layer_allowed(name, internal) for name in layer_names):
+        return HttpResponse(
+            "Access Denied",
+            content_type="text/plain",
+            status=403,
+        )
+
+    proxy_cache = None
+    proxy_response = None
+    proxy_response_content = None
+    base64_json = {}
+    query_string_remote_url = remoteurl + "?" + queryString
+
+    cache_times_strings = get_proxy_cache()
+    CACHE_EXPIRY = 300
+
+    proxy_cache = cache.get(query_string_remote_url)
+    for cts in cache_times_strings:
+        layer_name = cts["layer_name"].split(":")[-1]
+        if layer_name in query_string_remote_url:
+            CACHE_EXPIRY = cts["cache_expiry"]
+
+    if proxy_cache is None:
+        auth_details = None
+        if auth_user is None and auth_password is None:
+            auth_details = None
         else:
-            http_response = HttpResponse(
-                "Access Denied", content_type="text/html", status=401
-            )
-            return http_response
-    return
+            auth_details = {"user": auth_user, "password": auth_password}
+        proxy_response = proxy_view(request, remoteurl, basic_auth=auth_details)
+        proxy_response_content_encoded = base64.b64encode(proxy_response.content)
+        base64_json = {
+            "status_code": proxy_response.status_code,
+            "content_type": proxy_response.headers["content-type"][1],
+            "content": proxy_response_content_encoded.decode("utf-8"),
+            "cache_expiry": CACHE_EXPIRY,
+        }
+        if proxy_response.status_code == 200:
+            cache.set(query_string_remote_url, json.dumps(base64_json), CACHE_EXPIRY)
+        else:
+            cache.set(query_string_remote_url, json.dumps(base64_json), 15)
+    else:
+        base64_json = json.loads(proxy_cache)
+    proxy_response_content = base64.b64decode(base64_json["content"].encode())
+    http_response = HttpResponse(
+        proxy_response_content,
+        content_type=base64_json["content_type"],
+        status=base64_json["status_code"],
+    )
+    http_response["Django-Cache-Expiry"] = str(base64_json["cache_expiry"]) + " seconds"
+    return http_response
 
 
 def _extract_single_layer_namespace(layers_value):
