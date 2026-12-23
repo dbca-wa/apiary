@@ -445,38 +445,93 @@ def _build_kb_remote_url(path):
 
 @csrf_exempt
 def mapProxyView(request, path):
-    if request.user.is_authenticated:
-        queryString = request.META["QUERY_STRING"]
-        remoteurl = None
-        auth_user = None
-        auth_password = None
-        if "kb-proxy" in request.path:
-            remoteurl = _build_kb_remote_url(path)
-            auth_user = settings.KB_USER
-            auth_password = settings.KB_PASSWORD
-
-        requested_layers = request.GET.get("LAYERS", "") or request.GET.get(
-            "layers", ""
+    if not request.user.is_authenticated:
+        return HttpResponse(
+            "Authentication Required",
+            content_type="text/plain",
+            status=401,
         )
-        remoteurl = _ensure_workspace_in_geoserver_url(remoteurl, requested_layers)
 
-        # Basemap layers are not registered in MapLayer DB, so bypass the layer check
-        basemap_layers = [
-            settings.KB_BASEMAP_STREET_LAYER,
-            settings.KB_BASEMAP_SATELLITE_LAYER,
-        ]
-        if requested_layers in basemap_layers:
-            auth_details = (
-                {"user": auth_user, "password": auth_password} if auth_user else None
-            )
-            return proxy_view(request, remoteurl, basic_auth=auth_details)
+    operations = [value.lower() for key, values in request.GET.lists() if key.lower() == "request" for value in values]
 
-        response = process_proxy(
-            request, remoteurl, queryString, auth_user, auth_password
+    allowed_operations = {operation.lower() for operation in settings.MAP_LAYER_ALLOWED_OPERATIONS}
+
+    if len(operations) != 1 or operations[0] not in allowed_operations:
+        return HttpResponse(
+            "Unsupported GeoServer operation",
+            content_type="text/plain",
+            status=403,
         )
-        return response
-    else:
-        raise serializers.ValidationError("User is not authenticated")
+
+    layer_parameters = [
+        (key, value)
+        for key, values in request.GET.lists()
+        if key.lower() in ("layers", "query_layers", "layer")
+        for value in values
+    ]
+
+    if len(layer_parameters) != 1 or layer_parameters[0][0].lower() != "layers":
+        return HttpResponse(
+            "Invalid layer parameters",
+            content_type="text/plain",
+            status=403,
+        )
+
+    queryString = request.META["QUERY_STRING"]
+    remoteurl = None
+    auth_user = None
+    auth_password = None
+
+    if "kb-proxy" in request.path:
+        remoteurl = _build_kb_remote_url(path)
+        auth_user = settings.KB_USER
+        auth_password = settings.KB_PASSWORD
+
+    layer_names = []
+
+    for parameter, values in request.GET.lists():
+        if parameter.lower() in ("layers", "query_layers", "layer"):
+            for value in values:
+                layer_names.extend(name.strip() for name in value.split(","))
+
+    requested_layers = layer_names[0] if len(layer_names) == 1 else ""
+
+    remoteurl = _ensure_workspace_in_geoserver_url(remoteurl, requested_layers)
+
+    parsed_url = urlparse(remoteurl)
+
+    if not re.fullmatch(
+        r"/geoserver/(?:[A-Za-z0-9_-]+/)?wms/?",
+        parsed_url.path,
+    ):
+        return HttpResponse(
+            "Unsupported GeoServer endpoint",
+            content_type="text/plain",
+            status=403,
+        )
+
+    # Basemap layers are not registered in MapLayer DB.
+    # Only a single configured basemap layer can bypass authorization.
+    basemap_layers = {
+        settings.KB_BASEMAP_STREET_LAYER,
+        settings.KB_BASEMAP_SATELLITE_LAYER,
+    }
+
+    if operations[0] == "getmap" and len(layer_names) == 1 and requested_layers in basemap_layers:
+        auth_details = {"user": auth_user, "password": auth_password} if auth_user else None
+        return proxy_view(
+            request,
+            remoteurl,
+            basic_auth=auth_details,
+        )
+
+    return process_proxy(
+        request,
+        remoteurl,
+        queryString,
+        auth_user,
+        auth_password,
+    )
 
 
 class EmailExportsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
