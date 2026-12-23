@@ -396,6 +396,6 @@ MAP_LAYER_EXTERNAL_EXCLUDE = decouple.config(
 
 MAP_LAYER_ALLOWED_OPERATIONS = decouple.config(
     "MAP_LAYER_ALLOWED_OPERATIONS",
-    default="getmap",
+    default="getmap,getfeatureinfo",
     cast=Csv(),
 )
