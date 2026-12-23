@@ -237,16 +237,14 @@ class MapLayer(SanitiseMixin):
         return ",".join(column_names)
 
     def save(self, *args, **kwargs):
-        cache.delete("utils_cache.get_proxy_cache()")
         self.full_clean()
         super().save(*args, **kwargs)
-        transaction.on_commit(lambda: cache.delete("utils_cache.get_proxy_cache()")
+        transaction.on_commit(lambda: cache.delete("utils_cache.get_proxy_cache()"))
 
     def delete(self, *args, **kwargs):
         super().delete(*args, **kwargs)
-        transaction.on_commit(
-            lambda: cache.delete("utils_cache.get_proxy_cache()")
-        )
+        transaction.on_commit(lambda: cache.delete("utils_cache.get_proxy_cache()"))
+
 
 class MapColumn(SanitiseMixin):
     map_layer = models.ForeignKey(
