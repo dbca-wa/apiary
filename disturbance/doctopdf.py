@@ -4,7 +4,7 @@ import os
 
 from django.conf import settings
 from docx.shared import Mm
-from docxtpl import DocxTemplate, InlineImage, R
+from docform import DocxTemplate, InlineImage, R
 from rest_framework.exceptions import ValidationError
 from unoserver.client import UnoClient
 
